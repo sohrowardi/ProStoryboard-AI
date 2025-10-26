@@ -1,7 +1,75 @@
-import { GoogleGenAI } from "@google/genai";
+import { GoogleGenAI, Type } from "@google/genai";
 
 // Guideline: Always use new GoogleGenAI({apiKey: process.env.API_KEY});
 const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+
+export interface ShotDescription {
+    shotNumber: number;
+    shotType: string;
+    description: string; // The visual prompt for the image generator
+    action: string; // The action text for the storyboard panel
+    dialogue: string; // The dialogue text for the storyboard panel
+}
+
+export async function breakdownScriptIntoPanels(script: string): Promise<ShotDescription[]> {
+    const model = 'gemini-2.5-pro';
+    const systemInstruction = `You are a helpful film director's assistant. Your task is to read a scene description or a script and break it down into a sequence of individual storyboard shots. For each shot, provide a sequential number, a camera shot type (e.g., "Wide Shot", "Medium Shot", "Close-up"), a concise visual description for an AI image generator, the key action occurring, and any associated dialogue. Ensure the visual description is purely visual and contains no dialogue or action text. The action and dialogue fields should contain the text that would appear on a real storyboard.`;
+    
+    const schema = {
+        type: Type.ARRAY,
+        items: {
+          type: Type.OBJECT,
+          properties: {
+            shotNumber: {
+              type: Type.NUMBER,
+              description: 'The sequential number of the shot in the scene, starting from 1.',
+            },
+            shotType: {
+                type: Type.STRING,
+                description: 'The type of camera shot (e.g., Close-up, Wide Shot, Medium Shot, POV).',
+            },
+            description: {
+              type: Type.STRING,
+              description: 'A detailed visual description for an AI image generator to create the storyboard panel. Should not include dialogue or character names speaking.',
+            },
+            action: {
+                type: Type.STRING,
+                description: 'The key action or description of what is happening in this shot.',
+            },
+            dialogue: {
+                type: Type.STRING,
+                description: 'Any dialogue spoken during this shot. If no dialogue, return an empty string.',
+            },
+          },
+          required: ["shotNumber", "shotType", "description", "action", "dialogue"],
+        },
+    };
+
+    try {
+        const response = await ai.models.generateContent({
+            model: model,
+            contents: script,
+            config: {
+                systemInstruction: systemInstruction,
+                responseMimeType: "application/json",
+                responseSchema: schema,
+            },
+        });
+        
+        const jsonText = response.text.trim();
+        const shots = JSON.parse(jsonText) as ShotDescription[];
+        // Sort by shot number just in case the model doesn't return them in order
+        return shots.sort((a, b) => a.shotNumber - b.shotNumber);
+
+    } catch (error) {
+        console.error("Error breaking down script:", error);
+        if (error instanceof Error) {
+            throw new Error(`Failed to analyze script: ${error.message}`);
+        }
+        throw new Error("An unknown error occurred while analyzing the script.");
+    }
+}
+
 
 export async function generateStoryboardPanel(prompt: string, style: string): Promise<string> {
   const fullPrompt = `${prompt}, in the style of ${style}`;
